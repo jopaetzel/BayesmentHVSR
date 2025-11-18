@@ -6,6 +6,8 @@ function definitions for Rayleigh-wave ellipticity calculation using disba and G
 
 import numpy as np
 from bayesbay.discretization import Voronoi1D
+from disba import Ellipticity
+
 
 def vp_brocher(vS: np.ndarray | float) -> np.ndarray | float:
 
@@ -52,7 +54,7 @@ def rho_brocher(vP: np.ndarray | float) -> np.ndarray | float:
             + 0.000106*(vP/1000)**5) * 1000
 
 
-def disba_forward(state, measured_frequencies):
+def disba_forward(state: bayesbay.ParameterSpaceState, measured_frequencies: np.ndarray) -> np.ndarray:
     '''
     Computes Rayleigh-wave ellipticity for given velocity model using disba (Luu 2024)
 
@@ -69,9 +71,7 @@ def disba_forward(state, measured_frequencies):
         theorectical ellipticity curve for passed model parameters
 
     '''
-    
-    from disba import Ellipticity
-    
+        
     # unpack parameter space state
     voronoi = state['voronoi']
     vs = voronoi['vs']
@@ -91,10 +91,14 @@ def disba_forward(state, measured_frequencies):
     
     # compute ellipticity
     ell = Ellipticity(*velocity_model.T)
-    rel = np.array(ell(1/measured_frequencies, mode=0).ellipticity)
-    return abs(rel)
+    periods=np.flip(1/measured_frequencies)
+    rel = np.array(ell(periods, mode=0).ellipticity)
+    if len(rel) != len(measured_frequencies):
+        return np.full_like(measured_frequencies, np.nan)
+    else:
+        return np.flip(abs(rel))
 
-def gpell_forward(state, measured_frequencies):
+def gpell_forward(state: bayesbay.ParameterSpaceState, measured_frequencies: np.ndarray, gpell_path: str) -> np.ndarray:
     '''
     Computes Rayleigh-wave ellipticity for given velocity model using disba (Luu 2024)
 
@@ -104,10 +108,12 @@ def gpell_forward(state, measured_frequencies):
         parameter space state
     measured_frequencies : np.array
         frequencies of observed HVSR
+    gpell_path : str
+        path to gpell .bin file, can be found by which gpell
 
     Returns
     -------
-    array
+    ellipticity
         theorectical ellipticity curve for passed model parameters
 
     Raises
@@ -123,13 +129,14 @@ def gpell_forward(state, measured_frequencies):
     voronoi = state['voronoi']
     vs = voronoi['vs']
     vpvs = voronoi['vpvs']
+    rho = voronoi['rho']
 
     # vp = voronoi['vp']
     # rho = voronoi['rho']
 
     # vp = vp_brocher(vs)
     vp = vpvs*vs
-    rho = rho_brocher(vp)
+    # rho = rho_brocher(vp)
 
     # compute layer thicknesses
     d = Voronoi1D.compute_cell_extents(voronoi['discretization'])
@@ -147,13 +154,14 @@ def gpell_forward(state, measured_frequencies):
     cmd_text = "\n".join(cmd_lines) + "\n"
 
     # gpell options:
-    args = ["/usr/local/Geopsy.org/bin/gpell",
+    args = [gpell_path,
             "-c",                                  # -c -> output curves only (no extra markup)
             "-s", "frequency",                     # -s frequency -> sample regularly in frequency
             "-n", str(n_samples),                  # -n N -> number of samples
             "-min", str(fmin),                     # -min / -max -> frequency range
-            '-max', str(fmax),
+            '-max', str(fmax),                     
             '-abs']                                # .abs -> output absolute ell values
+                                
     # run gpell and catch stdout
     try:
         proc = subprocess.run(
