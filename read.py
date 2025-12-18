@@ -1,5 +1,5 @@
 '''
-Jonas Pätzel 
+Jonas Pätzel
 
 function definitions for parsing HVSR computation outputs of Geopsy (Wathelet et al. 2020)
 and hvsrpy (Vantassel 2025)
@@ -9,15 +9,15 @@ import numpy as np
 
 
 def read_geopsy(path: str) -> tuple[np.ndarray, np.ndarray]:
-    pass
-    # return freqs, amp
+    freq, amp = np.loadtxt(path, comments='#', usecols=(0,1), unpack=True)
 
+    return freq, amp
 
 
 def read_hvsrpy(path: str) -> tuple[np.ndarray, np.ndarray]:
     with open(path, 'r') as file:
         for i, line in enumerate(file):
-            if line.startswith("# frequency (Hz)"):
+            if line.startswith('# frequency (Hz)'):
                 start_line = i + 1
                 break
 
