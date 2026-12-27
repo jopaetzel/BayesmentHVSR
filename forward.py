@@ -57,6 +57,63 @@ def rho_brocher(vP: np.ndarray | float) -> np.ndarray | float:
             + 0.000106*(vP/1000)**5) * 1000
 
 
+def elastic_parameters(voronoi: bayesbay.ParameterSpaceState
+                       ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Collects vP, vS and density of each layer, depending on which free
+    parameters were defined in the inversion.
+
+    - vS: must always be defined ("vs")
+    - vP: computed from "vpvs" (default, recommended) or taken from "vp" if
+      one of them is defined, otherwise computed from vS (Brocher 2005)
+    - density: taken from "rho" if defined, otherwise computed from vP
+      (Brocher 2005)
+
+    Parameters
+    ----------
+    voronoi : bayesbay.ParameterSpaceState
+        State of the Voronoi discretization.
+
+    Returns
+    -------
+    vp, vs, rho : np.ndarray
+        P-wave velocity (m/s), S-wave velocity (m/s) and density (kg/m³).
+
+    Raises
+    ------
+    ValueError
+        If "vs" is missing, both "vpvs" and "vp" are defined, or a parameter
+        name is unknown. Also if "vp" is defined and vP/vS <= sqrt(4/3) in
+        any layer.
+    """
+    names = set(voronoi.param_values) - {"discretization"}
+
+    unknown = names - {"vs", "vp", "vpvs", "rho"}
+    if unknown:
+        raise ValueError(f"unknown parameter(s) {sorted(unknown)}, "
+                         "use 'vs', 'vpvs', 'vp' or 'rho'")
+    if "vs" not in names:
+        raise ValueError("parameter 'vs' must be defined")
+    if "vp" in names and "vpvs" in names:
+        raise ValueError("define either 'vpvs' (recommended) or 'vp', not both")
+
+    vs = voronoi["vs"]
+
+    if "vp" in names:
+        vp = voronoi["vp"]
+        # vP and vS are sampled independently here, so reject unphysical models
+        # (negative bulk modulus); BayesBay discards proposals that raise
+        if np.any(vp <= np.sqrt(4/3) * vs):
+            raise ValueError("unphysical model: vP/vS must exceed sqrt(4/3)")
+    elif "vpvs" in names:
+        vp = vs * voronoi["vpvs"]
+    else:
+        vp = vp_brocher(vs)
+
+    rho = voronoi["rho"] if "rho" in names else rho_brocher(vp)
+
+    return vp, vs, rho
+
+
 def disba_forward(state: bayesbay.ParameterSpaceState,
                   measured_frequencies: np.ndarray) -> np.ndarray:
     """Computes Rayleigh-wave ellipticity for given velocity model using
@@ -78,20 +135,7 @@ def disba_forward(state: bayesbay.ParameterSpaceState,
 
     # unpack parameter space state
     voronoi = state["voronoi"]
-    vs = voronoi["vs"]
-
-    # lines below must be (un)commented to fit the input state parameters
-    #####################################################################
-    vpvs = voronoi["vpvs"]
-
-    # vp = voronoi["vp"]
-    vp = vs*vpvs
-    # vp = vp_brocher(vs)
-
-    # rho = voronoi["rho"]
-    rho = rho_brocher(vp)
-
-    #####################################################################
+    vp, vs, rho = elastic_parameters(voronoi)
 
     # compute layer thicknesses
     d = Voronoi1D.compute_cell_extents(voronoi["discretization"])
@@ -103,10 +147,11 @@ def disba_forward(state: bayesbay.ParameterSpaceState,
     ell = Ellipticity(*velocity_model.T)
     periods=np.flip(1/measured_frequencies)
     rel = np.array(ell(periods, mode=0).ellipticity)
-    if len(rel) != len(measured_frequencies): # handle incomplete disba output for unphysical models
-        return np.full_like(measured_frequencies, np.nan)
-    else:
-        return np.flip(abs(rel))
+    # incomplete disba output for unphysical models: raise so that BayesBay discards
+    # the model (returning NaNs would block a chain that starts from such a model)
+    if len(rel) != len(measured_frequencies):
+        raise ValueError("disba returned an incomplete ellipticity curve")
+    return np.flip(abs(rel))
 
 def gpell_forward(state: bayesbay.ParameterSpaceState,
                   measured_frequencies: np.ndarray,
@@ -137,20 +182,7 @@ def gpell_forward(state: bayesbay.ParameterSpaceState,
 
     # unpack parameter space state
     voronoi = state["voronoi"]
-    vs = voronoi["vs"]
-
-    # lines below must be (un)commented to fit the input parameters
-    #####################################################################
-    vpvs = voronoi["vpvs"]
-
-    # vp = voronoi["vp"]
-    vp = vs*vpvs
-    # vp = vp_brocher(vs)
-
-    # rho = voronoi["rho"]
-    rho = rho_brocher(vp)
-
-    #####################################################################
+    vp, vs, rho = elastic_parameters(voronoi)
 
     # compute layer thicknesses
     d = Voronoi1D.compute_cell_extents(voronoi["discretization"])
