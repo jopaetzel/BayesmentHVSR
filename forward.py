@@ -157,7 +157,8 @@ def gpell_forward(state: bayesbay.ParameterSpaceState,
                   measured_frequencies: np.ndarray,
                   gpell_path: str) -> np.ndarray:
 
-    """Computes Rayleigh-wave ellipticity for given velocity model using disba (Luu 2024)
+    """Computes Rayleigh-wave ellipticity for given velocity model using 
+    Geopsy-gpell (Wathelet et al. 2020)
 
     Parameters
     ----------
